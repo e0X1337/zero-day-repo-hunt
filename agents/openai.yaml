@@ -1,0 +1,4 @@
+interface:
+  display_name: "Zero-Day Repo Hunt"
+  short_description: "Evidence-gated authorized repo vulnerability hunting with mechanical citation and payability enforcement"
+  default_prompt: "Use $zero-day-repo-hunt to analyze this authorized repository and produce an evidence-backed hunt package. Run the enforcement scripts; do not ship a package where verify_citations.py or hunt_lint.py exits non-zero."

@@ -1,0 +1,88 @@
+{
+  "_comment": [
+    "Ground-truth corpus for benchmark/score.py.",
+    "",
+    "The three axios entries below are marked \"verified\": true because the fix",
+    "commit diff was read directly (`git show <fix>`), and the vulnerable file was",
+    "taken from that diff -- not from advisory prose, which routinely names the",
+    "symptom rather than the location. Each `commit` is the fix commit's PARENT,",
+    "i.e. the last revision that still contains the flaw.",
+    "",
+    "IMPORTANT MEASUREMENT CAVEAT: whoever builds ground truth by reading fix",
+    "diffs cannot then run a blind hunt on the same targets -- they know the",
+    "answer. Numbers produced that way measure SCANNER RECALL (does the sink",
+    "inventory surface the vulnerable location) and nothing more. End-to-end hunt",
+    "precision requires an operator who has not seen these diffs. Label which of",
+    "the two any published number is."
+  ],
+  "schema": {
+    "id": "stable short name used to join findings to targets",
+    "tier": "1 = vulnerable-by-design corpus, 2 = real CVE in production code",
+    "repo": "clone URL",
+    "commit": "pinned revision the ground truth describes (the fix commit's parent)",
+    "fix_commit": "the commit that fixed it; ground truth was read from this diff",
+    "verified": "operator has personally confirmed commit + location",
+    "ground_truth": [
+      {
+        "id": "per-flaw id",
+        "class": "vulnerability class slug, matched loosely against a finding's class",
+        "files": ["repo-relative path(s) where the flaw lives"],
+        "cve": "identifier when one exists",
+        "note": "what the flaw actually is"
+      }
+    ]
+  },
+  "targets": [
+    {
+      "id": "axios-cve-2024-39338",
+      "tier": 2,
+      "repo": "https://github.com/axios/axios.git",
+      "commit": "07a661a2a6b9092c4aa640dcc7f724ec5e65bdda",
+      "fix_commit": "6b6b605eaf73852fb2dae033f1e786155959de3a",
+      "verified": true,
+      "ground_truth": [
+        {
+          "id": "ssrf-protocol-relative-url",
+          "class": "ssrf",
+          "files": ["lib/helpers/isAbsoluteURL.js"],
+          "cve": "CVE-2024-39338",
+          "note": "isAbsoluteURL() required an explicit `scheme://`, so a protocol-relative URL (`//evil.com`) was treated as relative and joined to baseURL, sending the request to an attacker-controlled host. Fix made the scheme optional in the regex."
+        }
+      ]
+    },
+    {
+      "id": "axios-cve-2023-45857",
+      "tier": 2,
+      "repo": "https://github.com/axios/axios.git",
+      "commit": "7d45ab2e2ad6e59f5475e39afd4b286b1f393fc0",
+      "fix_commit": "96ee232bd3ee4de2e657333d4d2191cd389e14d0",
+      "verified": true,
+      "ground_truth": [
+        {
+          "id": "xsrf-token-leak-cross-origin",
+          "class": "auth-crypto",
+          "files": ["lib/adapters/xhr.js"],
+          "cve": "CVE-2023-45857",
+          "note": "The XSRF token was attached to requests regardless of destination origin, leaking the secret to third-party hosts."
+        }
+      ]
+    },
+    {
+      "id": "axios-proto-pollution-ssrf",
+      "tier": 2,
+      "repo": "https://github.com/axios/axios.git",
+      "commit": "7b3369a9c4b8666a9bb4e34c9c49712ce542ce01",
+      "fix_commit": "140a17944a6ff175611597c874e218ad6c2afd1c",
+      "verified": true,
+      "ground_truth": [
+        {
+          "id": "socketpath-prototype-pollution",
+          "class": "ssrf",
+          "files": ["lib/adapters/http.js"],
+          "cve": null,
+          "note": "socketPath was read without an own-property guard, so a polluted Object.prototype could redirect requests to an arbitrary unix socket. Fix added own() guard."
+        }
+      ]
+    }
+  ]
+}
