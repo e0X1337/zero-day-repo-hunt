@@ -38,7 +38,7 @@ source, never the whole hunt — most bugs live in code that did not change.**
 9. **Verify in source.** Load every cited file and relevant caller/guard/configuration. Apply the ExploitGym ladder in [exploitgym.md](references/exploitgym.md) with [the verification rubric](references/verification-rubric.md). Then run the mechanical gate:
    - `python3 scripts/verify_citations.py --repo <path> --artifacts <hunt-dir>` — **exit non-zero blocks promotion.** An unresolvable citation is a hallucination, not a judgement call.
 10. **Classify and save.** Separate `NO_FINDING`, `COVERAGE_FAILED`, candidate, and confirmed/accepted. A candidate needs a concrete named missing link; an accepted result needs a source-backed ingress, primitive, chain, impact, and safe reproducibility story. Record negative results — a path abandoned without a record gets re-traced from scratch next time.
-11. **Run the payability gate.** For anything at evidence level 2+ or headed for confirmed, apply [payability-gate.md](references/payability-gate.md), isolated. Write `07_payability_review.md`. A FAIL rejects the write-up, not the underlying issue.
+11. **Run the payability gate.** For anything at evidence level 2+ or headed for confirmed, apply [payability-gate.md](references/payability-gate.md), isolated. Write `07_payability_review.md`. A FAIL rejects the write-up, not the underlying issue. **Before accepting "no live instance" as the blocker, run `scripts/isolated_proof_check.py` on the cited primitive** — a real hunt sat blocked for three rounds on that excuse for a candidate that needed no server at all. See [isolated-proof.md](references/isolated-proof.md).
 12. **Enforce the package.** Run `python3 scripts/hunt_lint.py --hunt-dir <hunt-dir>`. It fails on incomplete evidence chains, hedged confirmations, uncited findings, overconfident candidates, and any report lacking a PASS gate entry. **Do not ship a package that does not exit 0.**
 13. **Account for coverage before any negative.** If the hunt reaches no report, run `python3 scripts/coverage_ledger.py --inventory 00b_sink_inventory.md --entrypoints 00a_entrypoint_inventory.md --hunt-dir <dir>` and write `08_coverage_ledger.md`. **Coverage is measured against the entry-point surface, not sinks** — sink coverage alone is a misleading denominator (the CVE files live in entry points, not sinks). A negative conclusion is unshippable without this ledger; if coverage is low, the result is "under-explored" and you keep hunting the unexamined surface. `hunt_lint.py` fails a reportless package that lacks this ledger.
 14. **Write the external report.** Only for gate-passed items: `report-<unique-id>.md` per [bug-report-writer.md](references/bug-report-writer.md) — one title, one executive-summary paragraph, one impact paragraph, fully manual 100%-reproducible steps.
@@ -75,6 +75,7 @@ methodology and a suggestion.
 | `scripts/fix_completeness.py` | patch-diff: unwired new guards + unpatched siblings in latest | — (worklist) |
 | `scripts/leads_attribution.py` | what fraction of investigated leads the scanner surfaced | — (metric) |
 | `scripts/coverage_ledger.py` | % of the sink surface actually examined; forbids unearned negatives | under-explored |
+| `scripts/isolated_proof_check.py` | whether a primitive needs a live instance, or is pure and provable locally | — (triage) |
 | `scripts/verify_citations.py` | every `file:line` resolves in the real tree | hallucinated path, out-of-range line |
 | `scripts/hunt_lint.py` | evidence-chain completeness, no hedged confirmations, gated reports | any discipline violation |
 | `scripts/selfcheck.py` | package integrity: links, vendored drift, contract, overclaims | broken package |
@@ -94,6 +95,7 @@ tool that has published numbers until `benchmark/score.py` has produced some.
 ## References
 
 - [adversarial-mindset.md](references/adversarial-mindset.md) — assume-vulnerable prior; never conclude "clean"; earn every negative with coverage; diff is not the hunt.
+- [isolated-proof.md](references/isolated-proof.md) — proof tiers (pure in-process → local bootstrap → live instance); do not default to "needs a live instance" without checking.
 - [patch-diff-hunting.md](references/patch-diff-hunting.md) — version-triplet mode: hunt incomplete fixes and unpatched siblings in the latest tree; n-day vs 0-day.
 - [taint-path-protocol.md](references/taint-path-protocol.md) — call-chain tracing, guard evaluation, cross-language edges, second-order taint.
 - [independent-triage.md](references/independent-triage.md) — context-isolated adversarial review.

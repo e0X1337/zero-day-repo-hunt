@@ -45,6 +45,12 @@ Check each explicitly; these are what actually sink reports:
 
 - **Reproduction assumes unstated state** — an account, role, config, seeded data,
   or deployment topology the report never establishes.
+- **"No live instance" used as a blanket blocker** — a real hunt sat blocked for
+  three gate rounds on this exact excuse for a candidate that was a pure function
+  needing no server at all. Before accepting this as a disqualifier, run
+  `scripts/isolated_proof_check.py` on the cited primitive. If it verdicts
+  `PURE-SHAPED`, "no live instance" is not a valid gap — the real gap is "no
+  attempted Tier A proof." See [isolated-proof.md](isolated-proof.md).
 - **Hedged impact** — "could potentially", "may allow", "in theory". Hedged impact
   means candidate. `scripts/hunt_lint.py` fails the package for this automatically.
 - **Unchecked guard** — the defense that would normally block this was never read

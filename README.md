@@ -54,6 +54,7 @@ methodology and a suggestion.
 | `hunt_lint.py` | evidence-chain completeness; no all-clear conclusions | any discipline violation |
 | `coverage_ledger.py` | % of sink surface examined | unearned negative (under-explored) |
 | `fix_completeness.py` | patch-diff: unwired guards + unpatched siblings in latest | — (worklist) |
+| `isolated_proof_check.py` | whether a primitive needs a live instance, or is pure and provable locally | — (triage) |
 | `leads_attribution.py` | what fraction of leads the scanner actually surfaced | — (metric) |
 | `selfcheck.py` | package integrity (links, drift, overclaims) | broken package |
 

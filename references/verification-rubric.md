@@ -57,6 +57,8 @@ completed hunt. Ten fixed n-days is zero findings.
 
 A manual/local proof must name the concrete input/value, exact route/function/command, deterministic mechanism, expected security property, and citations to code actually read. Do not fill missing deployment or artifact details with assumptions. If a proof would require unsafe live interaction, stop at candidate and state the authorization/safety blocker.
 
+**Before declaring a proof blocked on "no live instance," check whether it needed one.** A real hunt sat blocked for three rounds on that exact excuse for a candidate that was, on inspection, a pure function over a data object. Run `scripts/isolated_proof_check.py --file <path> --method <name>` first. See [isolated-proof.md](isolated-proof.md) for the tier ladder (pure in-process → local bootstrap → full live instance) and match the proof to what the primitive actually needs, not to the most expensive tier by default.
+
 ## Verdict guidance
 
 - `NO_FINDING`: the reviewed path is adequately defended or the claimed impact is contradicted by source.

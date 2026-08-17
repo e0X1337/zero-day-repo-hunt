@@ -164,17 +164,62 @@ The lesson: **an honest coverage number is worthless if it counts the wrong
 surface.** The skill was measuring diligence against a map that didn't include the
 territory where bugs are found.
 
+## Session 11 — Blocked for the wrong reason
+
+**What:** Analyzed `0day-analysis`, a hunt run under the entry-point-aware skill
+against `src-2.4.9`. This was, by a wide margin, the best-executed hunt yet: a
+three-round, self-correcting, genuinely isolated payability-gate process that
+caught its own wrong citations, found and confirmed a refuting guard in GraphQL
+code, and narrowed a hypothesis to a precisely-scoped, fully-cited candidate
+(`H-1`: `QuoteAddressValidationService::isAddressComplete()` skips required-field
+validation on the shipping address for specific empty-field input, reachable
+unauthenticated via REST). Still, no report — blocked at the payability gate for
+the same reason, three rounds running: *"no captured HTTP execution against a
+live instance."*
+
+**Why that reason was wrong:** `isAddressComplete()` and its full local call chain
+(`hasEstimationFields`, `hasPersonalOrAddressDetails`, `hasPersonalDetails`,
+`hasAddressDetails`) are pure functions over a plain data object — no database, no
+network, no session, no framework bootstrap. The claim could have been proven or
+refuted with a disposable, ten-line, no-server script, fully inside the skill's own
+safe-execution posture. Nothing in the skill told the hunter that a live instance
+was not the only available proof tier, so three consecutive rounds defaulted to the
+most expensive tier without ever attempting the cheapest one.
+
+**The fix:**
+- **`isolated_proof_check.py`** — extracts a cited method and its local call chain,
+  scans for external-state markers (DB/ORM, network, filesystem, global/static
+  state, DI lookup, env vars), and verdicts `PURE-SHAPED` or `IMPURE`. Tested
+  against the actual blocked candidate: correctly verdicts `isAddressComplete()`
+  `PURE-SHAPED` across its full 5-method chain, and correctly verdicts a real
+  network client (`Curl::get()`) `IMPURE` with exact line-level markers, as a
+  negative control.
+- **`references/isolated-proof.md`** — the tier ladder (pure in-process → local
+  bootstrap → full live instance), with harness examples, and the rule: match the
+  proof to what the primitive needs, don't default to the most expensive tier.
+- **Payability gate + verification rubric** — "no live instance" is no longer an
+  acceptable disqualifier on its own; the gate must run the check first, and a
+  `PURE-SHAPED` verdict makes "no attempted Tier A proof" the real gap.
+
+The lesson: **an evidence-gate that is stricter than the evidence actually requires
+is not rigor, it's a self-inflicted dead end.** Three rounds of genuine, careful
+verification work were wasted reaching for a live server that a five-method,
+side-effect-free call chain never needed.
+
 ---
 
 ## Where this leaves the project
 
 The **integrity layer is strong**: the skill can no longer lie, overclaim, declare
-victory before earning it, or measure diligence against the wrong surface. The
-**capability layer is unproven**: four real targets, zero findings, a regex
-detection core near its ceiling. Session 10 fixed the map (entry points, not
-sinks) — which is necessary for any hunt to reach the right files — but pointing at
-the right surface is not the same as finding a bug in it. The honest next step is
-still the one experiment never yet run: hide a known CVE, point the full loop at it
-depth-first on one unauth entry point, and see whether it independently reaches
-`confirmed`. Until that passes, "does this find 0-days?" is an open question, and
-this changelog will say so plainly.
+victory before earning it, measure diligence against the wrong surface, or reach
+for a live server it doesn't need. The **capability layer is closer than it was**:
+Session 11's hunt is the first that produced a genuinely well-traced, three-round,
+citation-verified candidate rather than a premature negative — it was blocked by a
+process gap (proof-tier mismatch), not a mindset failure, and that gap is now
+fixed. Whether that translates into an actual `confirmed` report on the next run is
+still open. Four real targets, zero *shipped* reports — but for the first time, the
+honest reason is "the gate was stricter than the evidence required," not "the hunt
+gave up." The experiment worth running next: re-run this exact hunt with
+`isolated_proof_check.py` available, and see whether H-1 (or its successor) clears
+the gate on the strength of a Tier A proof. Until that happens, "does this find
+0-days?" is still open, and this changelog will keep saying so plainly.
