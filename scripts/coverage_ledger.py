@@ -33,7 +33,28 @@ from pathlib import Path
 
 RE_INV_ROW = re.compile(r"^\|\s*`([^:`]+):(\d+)`\s*\|.*\|\s*(production|test/example|generated)\s*\|",
                         re.MULTILINE)
+# Entry-point rows: | <actor> | `path:line` | evidence |
+RE_EP_ROW = re.compile(r"^\|[^|]+\|\s*`([^:`]+):(\d+)`\s*\|", re.MULTILINE)
 RE_CITATION = re.compile(r"`?([\w./@+-]+\.[A-Za-z0-9]{1,10}):(\d+)")
+
+
+def coverage(surface: dict[str, set[int]], cited: dict[str, set[int]], near: int):
+    files = len(surface)
+    locs = sum(len(v) for v in surface.values())
+    ex_files = [f for f in surface if f in cited]
+    ex_locs = 0
+    for f, lines in surface.items():
+        seen = cited.get(f)
+        if not seen:
+            continue
+        ex_locs += sum(1 for ln in lines if any(abs(ln - c) <= near for c in seen))
+    return {
+        "files": files, "locs": locs,
+        "ex_files": len(ex_files), "ex_locs": ex_locs,
+        "file_cov": (len(ex_files) / files) if files else 0.0,
+        "loc_cov": (ex_locs / locs) if locs else 0.0,
+        "unexamined": sorted(f for f in surface if f not in cited),
+    }
 
 
 def norm(p: str) -> str:
@@ -43,6 +64,10 @@ def norm(p: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inventory", required=True, type=Path, help="00b_sink_inventory.md")
+    ap.add_argument("--entrypoints", type=Path,
+                    help="00a_entrypoint_inventory.md — the REAL attack surface. When given, "
+                         "entry-point coverage is the headline metric (sinks miss framework glue "
+                         "where CVEs live: a real hunt had 8/9 CVE files in zero sinks).")
     ap.add_argument("--hunt-dir", required=True, type=Path, help="directory of hunt artifacts")
     ap.add_argument("--min-coverage", type=float, default=0.60,
                     help="fraction of production sink files that must be examined "
@@ -59,73 +84,83 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    # Production sinks from the inventory.
-    prod_lines: dict[str, set[int]] = {}
+    # Sink surface (production only).
+    sinks: dict[str, set[int]] = {}
     for m in RE_INV_ROW.finditer(inv):
         if m.group(3) != "production":
             continue
-        prod_lines.setdefault(norm(m.group(1)), set()).add(int(m.group(2)))
-    total_files = len(prod_lines)
-    total_locs = sum(len(v) for v in prod_lines.values())
+        sinks.setdefault(norm(m.group(1)), set()).add(int(m.group(2)))
+
+    # Entry-point surface (the real attack surface), if provided.
+    eps: dict[str, set[int]] = {}
+    if args.entrypoints:
+        try:
+            ep_text = args.entrypoints.read_text(encoding="utf-8", errors="replace")
+            for m in RE_EP_ROW.finditer(ep_text):
+                eps.setdefault(norm(m.group(1)), set()).add(int(m.group(2)))
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
 
     # Everything the artifacts actually cited.
     cited: dict[str, set[int]] = {}
-    artifacts = [p for p in sorted(args.hunt_dir.glob("*.md"))
-                 if p.name != args.inventory.name]
-    for a in artifacts:
+    skip = {args.inventory.name}
+    if args.entrypoints:
+        skip.add(args.entrypoints.name)
+    for a in sorted(args.hunt_dir.glob("*.md")):
+        if a.name in skip:
+            continue
         for m in RE_CITATION.finditer(a.read_text(encoding="utf-8", errors="replace")):
             cited.setdefault(norm(m.group(1)), set()).add(int(m.group(2)))
 
-    # File-level and line-level examination.
-    examined_files = [f for f in prod_lines if f in cited]
-    examined_locs = 0
-    for f, lines in prod_lines.items():
-        seen = cited.get(f)
-        if not seen:
-            continue
-        for ln in lines:
-            if any(abs(ln - c) <= args.near for c in seen):
-                examined_locs += 1
+    sink_cov = coverage(sinks, cited, args.near)
+    ep_cov = coverage(eps, cited, args.near) if eps else None
 
-    file_cov = len(examined_files) / total_files if total_files else 0.0
-    loc_cov = examined_locs / total_locs if total_locs else 0.0
-
-    unexamined = sorted(f for f in prod_lines if f not in cited)
+    # Headline is the entry-point surface when available -- that's where CVEs live.
+    headline = ep_cov if ep_cov else sink_cov
+    headline_name = "entry-point" if ep_cov else "sink"
+    earned = headline["file_cov"] >= args.min_coverage
 
     if args.json:
         print(json.dumps({
-            "total_production_sink_files": total_files,
-            "total_production_sink_locations": total_locs,
-            "examined_files": len(examined_files),
-            "examined_locations": examined_locs,
-            "file_coverage": round(file_cov, 4),
-            "location_coverage": round(loc_cov, 4),
+            "headline_surface": headline_name,
+            "sink": {k: sink_cov[k] for k in ("files", "ex_files", "file_cov", "loc_cov")},
+            "entrypoint": ({k: ep_cov[k] for k in ("files", "ex_files", "file_cov", "loc_cov")}
+                           if ep_cov else None),
             "min_coverage": args.min_coverage,
-            "earned_no_finding": file_cov >= args.min_coverage,
-            "unexamined_sample": unexamined[:40],
+            "earned_no_finding": earned,
+            "unexamined_sample": headline["unexamined"][:40],
         }, indent=2))
     else:
         print("coverage ledger")
-        print(f"  production sink files:      {total_files}")
-        print(f"  production sink locations:  {total_locs}")
-        print(f"  files examined (cited):     {len(examined_files)}  ({file_cov:.0%})")
-        print(f"  locations examined (±{args.near}):   {examined_locs}  ({loc_cov:.0%})")
+        if ep_cov:
+            print(f"  ENTRY POINTS (real attack surface): {ep_cov['files']} files, "
+                  f"{ep_cov['ex_files']} examined  ({ep_cov['file_cov']:.0%})")
+        print(f"  sink locations (leaf ops):          {sink_cov['files']} files, "
+              f"{sink_cov['ex_files']} examined  ({sink_cov['file_cov']:.0%})")
+        if not ep_cov:
+            print("  NOTE: no --entrypoints given. Sink coverage ALONE is a misleading"
+                  " denominator;")
+            print("  a real hunt had 8/9 CVE files in zero sinks. Generate"
+                  " 00a_entrypoint_inventory.md.")
         print()
-        if file_cov < args.min_coverage:
-            print(f"  VERDICT: UNDER-EXPLORED ({file_cov:.0%} < {args.min_coverage:.0%} required).")
+        if not earned:
+            print(f"  VERDICT: UNDER-EXPLORED ({headline['file_cov']:.0%} of {headline_name} "
+                  f"surface < {args.min_coverage:.0%} required).")
             print("  A 'no finding' / 'hardened' / 'clean' conclusion is NOT EARNED.")
-            print("  The correct summary is: most of the attack surface was not examined;")
-            print("  absence of findings reflects absence of analysis, not absence of bugs.")
-            print(f"\n  {len(unexamined)} production sink files were never opened, including:")
-            for f in unexamined[:15]:
+            print("  Absence of findings reflects absence of analysis, not absence of bugs.")
+            print(f"\n  {len(headline['unexamined'])} {headline_name} files never opened, "
+                  f"including:")
+            for f in headline["unexamined"][:15]:
                 print(f"    - {f}")
-            if len(unexamined) > 15:
-                print(f"    ... and {len(unexamined) - 15} more")
+            if len(headline["unexamined"]) > 15:
+                print(f"    ... and {len(headline['unexamined']) - 15} more")
         else:
-            print(f"  VERDICT: coverage {file_cov:.0%} meets the {args.min_coverage:.0%} bar.")
-            print("  A negative conclusion is defensible on BREADTH. Depth is separate:")
-            print("  examined means the location was opened, not that it was proven safe.")
-    return 0 if file_cov >= args.min_coverage else 3
+            print(f"  VERDICT: {headline['file_cov']:.0%} of the {headline_name} surface "
+                  f"meets the {args.min_coverage:.0%} bar.")
+            print("  Defensible on BREADTH. Depth is separate: examined means opened, not"
+                  " proven safe.")
+    return 0 if earned else 3
 
 
 if __name__ == "__main__":

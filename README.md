@@ -22,8 +22,10 @@ by good intentions.
 Given an authorized local clone, it runs a repeatable loop:
 
 1. **Profile** the target and build a threat model.
-2. **Inventory sinks** deterministically (`scripts/sink_inventory.py`) — reproducible,
-   coverage-honest, language-aware.
+2. **Map the attack surface** (`scripts/entrypoint_inventory.py`) — the actor-classified
+   ingresses an attacker actually starts from (controllers, web-API routes, GraphQL
+   resolvers, config-backend models), then **inventory sinks** (`scripts/sink_inventory.py`)
+   for the leaf-level dangerous operations. Entry points are the surface; sinks are leaves.
 3. **Trace taint** from ingress to sink; you may not claim attacker control you have
    not traced.
 4. **Triage independently** — a second pass that does not see the first's reasoning.
@@ -46,7 +48,8 @@ methodology and a suggestion.
 
 | Script | Enforces | Fails on |
 | --- | --- | --- |
-| `sink_inventory.py` | reproducible, coverage-honest sink scan | — (generator) |
+| `entrypoint_inventory.py` | the real attack surface: actor-classified ingresses | — (generator) |
+| `sink_inventory.py` | reproducible, coverage-honest leaf-sink scan | — (generator) |
 | `verify_citations.py` | every `file:line` resolves in the real tree | hallucinated path / stale line |
 | `hunt_lint.py` | evidence-chain completeness; no all-clear conclusions | any discipline violation |
 | `coverage_ledger.py` | % of sink surface examined | unearned negative (under-explored) |
@@ -58,7 +61,7 @@ methodology and a suggestion.
 
 - **[adversarial-mindset.md](references/adversarial-mindset.md)** — assume the bug is
   there; never conclude "clean"; earn every negative with a coverage number; the diff
-  is one lead source, not the hunt.
+  is one lead source, not the hunt; **sinks are leaves, entry points are the surface.**
 - **[verification-rubric.md](references/verification-rubric.md)** — the 0→3 evidence
   ladder; nothing is promoted on confidence or scanner severity alone.
 - **[taint-path-protocol.md](references/taint-path-protocol.md)** — call-chain tracing,

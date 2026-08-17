@@ -133,14 +133,48 @@ different *products* and produced 15 phantom leads. Mechanized the fix: the tool
 auto-excludes files whose module is absent from `--old`. The lesson: **confirm the
 trees are patch-mirrors before diffing them.**
 
+## Session 10 — The wrong map
+
+**What:** Re-ingested the Magento hunt folder and analyzed its own artifacts,
+including the strong CVE-intelligence pass it had added (correlating APSB26-49's 15
+CVEs against the diff).
+
+**Why it was the deepest finding yet:** Cross-checking the CVE-fix files against the
+sink inventory showed **8 of 9 had zero sink hits** — while the sink inventory was
+68 hits of a vendored WYSIWYG editor's minified JS, plus jQuery and lockfiles. The
+entire methodology had been orbiting the wrong map. A keyword-regex sink scan finds
+leaf operations; it does not find the framework glue (controllers, web-API routes,
+GraphQL resolvers, config-backend models) where authorization and input CVEs live.
+The coverage ledger was measuring against a denominator that excluded the bugs — a
+hunt could reach 100% sink coverage and 0% CVE-location coverage.
+
+**The fix:**
+- **`entrypoint_inventory.py`** — a new first-class map of the *attack surface*: the
+  actor-classified ingresses an attacker starts from. On p5 it found 2,377 entry
+  points (352 unauth controllers, 158 unauth GraphQL resolvers, 82 config-backend
+  models — the exact SSRF CVE class the sinks missed).
+- **`coverage_ledger.py`** now takes `--entrypoints` and makes entry-point coverage
+  the headline. Re-run on the Magento hunt, the honest number dropped from a
+  misleading "5% of sinks" to the true **"1 of 1,384 entry-point files (0%)."**
+- **Doctrine:** "sinks are leaves; entry points are the surface" added to
+  `adversarial-mindset.md`; the workflow now maps the surface (step 3) before the
+  sinks and hunts the low-privilege rows first.
+
+The lesson: **an honest coverage number is worthless if it counts the wrong
+surface.** The skill was measuring diligence against a map that didn't include the
+territory where bugs are found.
+
 ---
 
 ## Where this leaves the project
 
-The **integrity layer is strong**: the skill can no longer lie, overclaim, or
-declare victory before earning it. The **capability layer is unproven**: four real
-targets, zero findings, a regex detection core near its ceiling. The honest next
-step is not another gate — it is the one experiment never yet run: hide a known CVE,
-point the full loop at it depth-first, and see whether it independently reaches
+The **integrity layer is strong**: the skill can no longer lie, overclaim, declare
+victory before earning it, or measure diligence against the wrong surface. The
+**capability layer is unproven**: four real targets, zero findings, a regex
+detection core near its ceiling. Session 10 fixed the map (entry points, not
+sinks) — which is necessary for any hunt to reach the right files — but pointing at
+the right surface is not the same as finding a bug in it. The honest next step is
+still the one experiment never yet run: hide a known CVE, point the full loop at it
+depth-first on one unauth entry point, and see whether it independently reaches
 `confirmed`. Until that passes, "does this find 0-days?" is an open question, and
 this changelog will say so plainly.

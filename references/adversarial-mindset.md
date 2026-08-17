@@ -25,6 +25,24 @@ this size has latent vulnerabilities; the null hypothesis is *not* safety. When 
 path looks defended, your next move is to attack the defense (encoding, order,
 second entry point, error path), not to record it as clean and move on.
 
+## Sinks are leaves; entry points are the surface
+
+The deepest coverage trap this skill hit: the whole hunt orbited a regex *sink*
+inventory, and on a real Magento target **8 of the 9 files where Adobe's CVEs were
+actually fixed had zero sink hits** — while the sink inventory was padded with 68
+hits of a vendored WYSIWYG editor's minified JS. A keyword regex finds leaf-level
+dangerous calls (`exec`, `unserialize`); it does not find the framework glue —
+controllers, web-API routes, GraphQL resolvers, admin blocks, config-backend
+models — where authorization and input-handling bugs are assigned CVE numbers.
+
+So start from `scripts/entrypoint_inventory.py`, not the sinks. An attacker begins
+at an **ingress they can reach** and pushes inward; enumerate those ingresses,
+classify them by the actor who can reach them, and hunt the **unauthenticated and
+customer-reachable** rows first. The coverage ledger measures against this surface
+precisely because sink coverage is a fiction: you can examine 100% of sinks and 0%
+of where the bugs live. A hunt that never opened an entry-point file has not
+started, regardless of how many sinks it cleared.
+
 ## Diff is a lead source, not the hunt
 
 The single worst habit the failed run showed: it anchored entirely on the
