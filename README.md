@@ -55,6 +55,8 @@ methodology and a suggestion.
 | `coverage_ledger.py` | % of sink surface examined | unearned negative (under-explored) |
 | `fix_completeness.py` | patch-diff: unwired guards + unpatched siblings in latest | — (worklist) |
 | `isolated_proof_check.py` | whether a primitive needs a live instance, or is pure and provable locally | — (triage) |
+| `hunt_shortlist.py` | ranked target queue: boosted > mutation-shaped > actor > class | — (queue) |
+| `env_capabilities.py` | which interpreters exist, known before a candidate needs one | — (facts) |
 | `leads_attribution.py` | what fraction of leads the scanner actually surfaced | — (metric) |
 | `selfcheck.py` | package integrity (links, drift, overclaims) | broken package |
 
@@ -63,6 +65,10 @@ methodology and a suggestion.
 - **[adversarial-mindset.md](references/adversarial-mindset.md)** — assume the bug is
   there; never conclude "clean"; earn every negative with a coverage number; the diff
   is one lead source, not the hunt; **sinks are leaves, entry points are the surface.**
+- **[hunt-loop.md](references/hunt-loop.md)** — target via a ranked shortlist, check
+  interpreter availability up front, loop bounded and incremental (not "loop until
+  confident" — confidence is not evidence), stop on PASS / a named structural
+  block / a round cap.
 - **[verification-rubric.md](references/verification-rubric.md)** — the 0→3 evidence
   ladder; nothing is promoted on confidence or scanner severity alone.
 - **[taint-path-protocol.md](references/taint-path-protocol.md)** — call-chain tracing,

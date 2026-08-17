@@ -206,20 +206,91 @@ is not rigor, it's a self-inflicted dead end.** Three rounds of genuine, careful
 verification work were wasted reaching for a live server that a five-method,
 side-effect-free call chain never needed.
 
+## Session 12 — Loop it, but bounded, targeted, and self-correcting
+
+**What:** Designed a real hunter/triager loop, per the user's explicit request:
+keep cycling ExploitGym-style rounds against a candidate until it clears the
+payability gate with high accuracy, building on prior rounds instead of
+re-deriving from scratch each time.
+
+**Before designing the loop, fixed what a loop alone can't fix — targeting.**
+`hunt_shortlist.py` ranks entry-point-inventory rows into a queue: CVE-boosted
+first, then **mutation-shaped names** (`Assign`, `Cancel`, `Reset`, `Submit`, …)
+over read-only formatters, then actor, then class. The first version, ranked by
+actor/class alone, put every trivial read-only `Bundle*` field-formatter first —
+purely alphabetical accident, and exactly the low-risk class a real hunt's own
+coverage ledger had flagged. Tested against the real inventory, the fixed
+version's top rows are `ConfirmEmail`, `GenerateCustomerToken`, `ResetPassword`,
+`RequestGuestOrderCancel` — the account-takeover-shaped surface a hunter should
+actually loop on.
+
+**While building loop-discipline enforcement, live evidence arrived mid-session:**
+a session with the skill already loaded (via the `~/.claude/skills` symlink) had
+picked up the prior session's `isolated-proof.md` doctrine on its own and run a
+Round 4 on the still-open Magento candidate — generated the correct Tier A
+harness, then discovered no PHP interpreter existed in the sandbox, fell back to
+a hand-translated Python re-implementation, and correctly refused to call that a
+PASS (flagging the exact PHP-`"0"`-is-falsy divergence risk). This is the
+strongest validation the project has produced: the previous session's fix worked
+exactly as designed, in the wild, unprompted.
+
+**What that revealed:** the interpreter gap was discoverable in one second at
+the start of the hunt, not after 4 rounds of budget. `env_capabilities.py`
+checks PHP/Python/Node/Ruby/Go/Java/Docker availability and, given
+`--primary-ext`, tested on this machine reproduces the exact finding ("php: no")
+that cost a real hunt a full extra round to discover.
+
+**The loop-discipline enforcement**, added to `hunt_lint.py` by parsing
+`07_payability_review.md`'s round structure:
+- a `PASS` may never rest on a self-assessment round — only genuine isolation;
+- "no live instance" cited as the blocker, with no reference to
+  `isolated_proof_check.py`, fails;
+- two consecutive rounds >92% textually identical (no progress) fails;
+- a hypothesis past `--max-loop-rounds` (default 5) with no terminal disposition
+  fails.
+
+Both new checks apply only to a hypothesis's **final** round — an early round
+that made the mistake and a later round that fixed it is the loop working, not
+a violation to flag forever. First draft flagged every round including ones a
+later round had already corrected, which would make the gate unpassable once
+any mistake was on record; caught by testing against the real, still-evolving
+Magento hunt file and fixed before shipping. Verified with a synthetic negative
+control (final round still broken) to confirm the narrowing didn't neuter the
+check entirely.
+
+**`references/hunt-loop.md`** ties it together: shortlist first, check
+interpreters up front, loop incrementally (state the delta each round, don't
+re-verify what's already proven), stop on PASS / a named structural block / the
+round cap — and "high accuracy" means surviving genuine independent review at
+the cheapest sufficient proof tier, not "loop until confident."
+
+The lesson: **a loop amplifies whatever it's pointed at.** Pointed at the wrong
+candidate, it wastes rounds precisely instead of carelessly. Pointed at the
+right one, with a bounded, incremental structure and the proof-tier check from
+the session before, it did — unprompted, in the wild — exactly what it was
+designed to do: attempt the cheap proof, hit a real environmental wall, and
+report that wall honestly instead of either giving up or overclaiming.
+
 ---
 
 ## Where this leaves the project
 
 The **integrity layer is strong**: the skill can no longer lie, overclaim, declare
-victory before earning it, measure diligence against the wrong surface, or reach
-for a live server it doesn't need. The **capability layer is closer than it was**:
-Session 11's hunt is the first that produced a genuinely well-traced, three-round,
-citation-verified candidate rather than a premature negative — it was blocked by a
-process gap (proof-tier mismatch), not a mindset failure, and that gap is now
-fixed. Whether that translates into an actual `confirmed` report on the next run is
-still open. Four real targets, zero *shipped* reports — but for the first time, the
-honest reason is "the gate was stricter than the evidence required," not "the hunt
-gave up." The experiment worth running next: re-run this exact hunt with
-`isolated_proof_check.py` available, and see whether H-1 (or its successor) clears
-the gate on the strength of a Tier A proof. Until that happens, "does this find
-0-days?" is still open, and this changelog will keep saying so plainly.
+victory before earning it, measure diligence against the wrong surface, reach for
+a live server it doesn't need, or loop forever without a bounded, stated exit.
+The **capability layer is closer than it was, and for once that claim has live
+evidence**: Session 11's `isolated_proof_check.py` fix was picked up, unprompted,
+by a separate session running the skill through its symlinked install, and did
+exactly what it was designed to do — attempted the cheap proof, hit a genuine
+environmental wall (no PHP interpreter), and reported that wall honestly instead
+of overclaiming a PASS. That is the first evidence in this whole project that a
+fix shipped in one session changed real hunt behavior in another, without
+anyone re-explaining it. Four real targets, zero *shipped* reports — but the
+honest reason has moved twice now: from "the hunt gave up" (Session 8), to "the
+gate was stricter than the evidence required" (Session 11), to "the proof ran
+into a real infrastructure gap the hunt now knows about on minute one instead
+of discovering four rounds in" (Session 12). The experiment worth running next
+is unchanged: give a hunt a working interpreter for its target language and see
+whether a `PURE-SHAPED` candidate actually clears the gate end to end. Until
+that happens, "does this find 0-days?" is still open, and this changelog will
+keep saying so plainly.

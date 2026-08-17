@@ -184,7 +184,86 @@ def check_record(rec: Record) -> list[Violation]:
     return v
 
 
-def check_package(hunt_dir: Path, strict_artifacts: bool) -> tuple[list[Violation], dict]:
+RE_ROUND_HEADER = re.compile(r"^## (?P<slug>.+?) — Round (?P<n>\d+)", re.MULTILINE)
+RE_ISOLATION = re.compile(r"-\s*Isolation:\s*(.+)", re.IGNORECASE)
+RE_GATE = re.compile(r"\*\*Gate:\s*(PASS|FAIL)", re.IGNORECASE)
+RE_CONCLUSION = re.compile(r"\*\*Conclusion", re.IGNORECASE)
+LIVE_INSTANCE_MENTION = re.compile(r"live (instance|server|environment|deployment)", re.IGNORECASE)
+PROOF_CHECK_MENTION = re.compile(r"isolated_proof_check|PURE-SHAPED|IMPURE", re.IGNORECASE)
+SELF_ASSESSMENT = re.compile(r"self-assessment", re.IGNORECASE)
+GENUINE_ISOLATION = re.compile(r"isolated invocation", re.IGNORECASE)
+DEFAULT_MAX_ROUNDS = 5
+
+
+def check_loop_discipline(hunt_dir: Path, max_rounds: int) -> list[Violation]:
+    """Enforce the hunt-loop rules against 07_payability_review.md's round
+    structure. Exists because a real hunt spent three consecutive rounds citing
+    'no live instance' as the blocker for a candidate that was, on inspection,
+    a pure function -- and nothing checked whether that excuse had been earned."""
+    v: list[Violation] = []
+    path = hunt_dir / "07_payability_review.md"
+    if not path.is_file():
+        return v
+    text = path.read_text(encoding="utf-8", errors="replace")
+
+    # Split into per-hypothesis round blocks by slug.
+    headers = list(RE_ROUND_HEADER.finditer(text))
+    by_slug: dict[str, list[tuple[int, int, int]]] = {}  # slug -> [(round_n, start, end)]
+    for i, m in enumerate(headers):
+        slug = m.group("slug").strip()
+        end = headers[i + 1].start() if i + 1 < len(headers) else len(text)
+        by_slug.setdefault(slug, []).append((int(m.group("n")), m.start(), end))
+
+    for slug, rounds in by_slug.items():
+        rounds.sort(key=lambda r: r[0])
+        where = f"07_payability_review.md :: {slug}"
+        bodies = [text[s:e] for _, s, e in rounds]
+
+        if len(rounds) > max_rounds and not RE_CONCLUSION.search(bodies[-1]):
+            v.append(Violation(where, "loop-exceeded-max-rounds",
+                               f"{len(rounds)} rounds (> max {max_rounds}) with no terminal "
+                               f"'Conclusion' in the final round. A loop must stop with a stated "
+                               f"disposition (PASS, or a named structural block), not trail off."))
+
+        # These two checks judge whether the CURRENT disposition is earned, so
+        # they apply only to the final round -- an earlier round that made the
+        # mistake and a later round that fixed it is the loop working as
+        # intended, not a violation to flag forever. (The wasted-round and
+        # round-cap checks below are about the process across all rounds, so
+        # they still look at every round.)
+        final_idx = len(bodies) - 1
+        gate = RE_GATE.search(bodies[final_idx])
+        iso = RE_ISOLATION.search(bodies[final_idx])
+        if gate and gate.group(1).upper() == "PASS" and iso and SELF_ASSESSMENT.search(iso.group(1)):
+            v.append(Violation(where, "self-assessed-pass",
+                               f"Round {rounds[final_idx][0]} (final) records Gate: PASS but "
+                               f"Isolation is self-assessment, not a genuine isolated pass. A "
+                               f"PASS must rest on fresh isolation -- self-assessment only tells "
+                               f"you what to fix before the next real round."))
+        if LIVE_INSTANCE_MENTION.search(bodies[final_idx]) and not PROOF_CHECK_MENTION.search(bodies[final_idx]):
+            v.append(Violation(where, "unchecked-live-instance-excuse",
+                               f"Round {rounds[final_idx][0]} (final) cites a live-instance/server "
+                               f"gap without any reference to scripts/isolated_proof_check.py or a "
+                               f"PURE-SHAPED/IMPURE verdict. Run the check before accepting this as "
+                               f"the blocker -- see references/isolated-proof.md."))
+
+        # Wasted-round detector: two consecutive rounds with near-identical text
+        # mean the loop made no progress -- either close the gap or stop.
+        for i in range(1, len(bodies)):
+            a = set(re.findall(r"\w+", bodies[i - 1].lower()))
+            b = set(re.findall(r"\w+", bodies[i].lower()))
+            if a and b:
+                jaccard = len(a & b) / len(a | b)
+                if jaccard > 0.92:
+                    v.append(Violation(where, "wasted-loop-round",
+                                       f"Round {rounds[i][0]} is >{jaccard:.0%} textually identical "
+                                       f"to Round {rounds[i-1][0]} -- no evident progress. State what "
+                                       f"changed, or stop the loop with a disposition."))
+    return v
+
+
+def check_package(hunt_dir: Path, strict_artifacts: bool,
+                  max_loop_rounds: int = DEFAULT_MAX_ROUNDS) -> tuple[list[Violation], dict]:
     violations: list[Violation] = []
     md = sorted(p for p in hunt_dir.glob("*.md"))
     names = {p.name for p in md}
@@ -194,6 +273,8 @@ def check_package(hunt_dir: Path, strict_artifacts: bool) -> tuple[list[Violatio
         records.extend(parse_records(p))
     for rec in records:
         violations.extend(check_record(rec))
+
+    violations.extend(check_loop_discipline(hunt_dir, max_loop_rounds))
 
     reports = [p for p in md if p.name.startswith("report-")]
     payability = hunt_dir / "07_payability_review.md"
@@ -295,13 +376,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict-artifacts", action="store_true",
                     help="also require the baseline artifacts to be present")
+    ap.add_argument("--max-loop-rounds", type=int, default=DEFAULT_MAX_ROUNDS,
+                    help=f"payability-gate rounds allowed per hypothesis before a terminal "
+                         f"disposition is required (default {DEFAULT_MAX_ROUNDS})")
     args = ap.parse_args(argv)
 
     if not args.hunt_dir.is_dir():
         print(f"error: --hunt-dir {args.hunt_dir} is not a directory", file=sys.stderr)
         return 2
 
-    violations, stats = check_package(args.hunt_dir, args.strict_artifacts)
+    violations, stats = check_package(args.hunt_dir, args.strict_artifacts, args.max_loop_rounds)
 
     if args.json:
         print(json.dumps({
